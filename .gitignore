@@ -4,3 +4,7 @@ node_modules/
 */node_modules/
 */dist/
 
+
+# the server build leaves these beside the sources; a stale one would be used instead of the .ts
+shared/src/**/*.js
+shared/src/**/*.d.ts
