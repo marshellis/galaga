@@ -24,12 +24,23 @@ async function getPass(): Promise<string | undefined> {
   }
 }
 
+/** A pass lasts 15 minutes. Hand the server a fresh one before that, for as long as the room is open; out of time, none comes and the server ends it. */
+const RENEW_MS = (window as { PASS_RENEW_MS?: number }).PASS_RENEW_MS ?? 10 * 60 * 1000;
+function keepPass<T>(room: Colyseus.Room<T>): Colyseus.Room<T> {
+  const timer = setInterval(async () => {
+    const pass = await getPass().catch(() => undefined);
+    if (pass) room.send("renew", { pass });
+  }, RENEW_MS);
+  room.onLeave(() => clearInterval(timer));
+  return room;
+}
+
 class ColyseusClientSingleton {
   private client = new Colyseus.Client(SERVER_URL);
   public room: Colyseus.Room<GameState> | null = null;
 
   async createRoom(mode: string, subType: string, displayName = "Anonymous"): Promise<Colyseus.Room<GameState>> {
-    this.room = await this.client.create("galaga", { displayName, mode, subType, pass: await getPass() } as JoinOptions, GameState);
+    this.room = keepPass(await this.client.create("galaga", { displayName, mode, subType, pass: await getPass() } as JoinOptions, GameState));
     return this.room;
   }
 
@@ -37,13 +48,13 @@ class ColyseusClientSingleton {
     const rooms = await this.client.getAvailableRooms("galaga");
     const match = rooms.find(r => r.metadata?.roomCode === code || (r as any).state?.roomCode === code);
     if (!match) throw new Error(`Room ${code} not found`);
-    this.room = await this.client.joinById(match.roomId, { displayName, pass: await getPass() } as JoinOptions, GameState);
+    this.room = keepPass(await this.client.joinById(match.roomId, { displayName, pass: await getPass() } as JoinOptions, GameState));
     return this.room;
   }
 
   // Legacy: join any available room (single-player quick start)
   async connect(displayName = "Anonymous"): Promise<Colyseus.Room<GameState>> {
-    this.room = await this.client.joinOrCreate("galaga", { displayName, pass: await getPass() } as JoinOptions, GameState);
+    this.room = keepPass(await this.client.joinOrCreate("galaga", { displayName, pass: await getPass() } as JoinOptions, GameState));
     return this.room;
   }
 
